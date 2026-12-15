@@ -447,7 +447,33 @@ export function register(payload: {
     auth: false
   })
 }
+function getTokenPayload(token: string) {
+  try {
+    const payload = token.split(".")[1];
 
+    if (!payload) return null;
+
+    const base64 = payload
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+
+    return JSON.parse(
+      atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="))
+    );
+  } catch {
+    return null;
+  }
+}
+
+function normalizeRole(role: any): string {
+  if (typeof role === "object" && role !== null) {
+    role = role.name ?? role.role ?? role.value;
+  }
+
+  return String(role ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
 
 export async function login(email: string, password: string) {
   const data = await apiFetch("/auth/login", {
@@ -459,10 +485,48 @@ export async function login(email: string, password: string) {
   const tokenData = data?.data ?? data;
 
   if (!tokenData?.access_token || !tokenData?.refresh_token) {
-    throw new Error("Login response did not contain both authentication tokens.");
+    throw new Error(
+      "Login response did not contain both authentication tokens."
+    );
   }
 
-  // Save both tokens after successful login.
+  // Read the roles returned in the user object and access token.
+  const user = tokenData.user;
+  const tokenPayload = getTokenPayload(tokenData.access_token);
+
+  const userRoles = Array.isArray(user?.roles)
+    ? user.roles
+    : user?.roles
+      ? [user.roles]
+      : [];
+
+  const tokenRoles = Array.isArray(tokenPayload?.roles)
+    ? tokenPayload.roles
+    : tokenPayload?.roles
+      ? [tokenPayload.roles]
+      : [];
+
+  const allRoles = [
+    ...userRoles,
+    ...tokenRoles,
+    user?.role,
+    tokenData?.role,
+  ].filter(Boolean);
+
+  const isSuperAdmin = allRoles.some(
+    (role) => normalizeRole(role) === "superadmin"
+  );
+
+  // Reject unauthorized accounts BEFORE saving tokens.
+  if (!isSuperAdmin) {
+    clearAuthTokens();
+
+    throw new Error(
+      "Access denied. This portal is restricted to Super Admin accounts. Please use the appropriate EduNova portal."
+    );
+  }
+
+  // Only Super Admin accounts reach this point.
   setToken(tokenData.access_token);
   setRefreshToken(tokenData.refresh_token);
 
