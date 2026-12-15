@@ -1,7 +1,12 @@
+<<<<<<< HEAD
 
 import { NavLink, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { logout } from "../lib/api";
+=======
+// import React from "react";
+import { NavLink } from "react-router-dom";
+>>>>>>> origin/main
 import {
   LayoutDashboard,
   Users,
@@ -24,12 +29,18 @@ import {
   FileClock,
   Monitor,
   Siren,
+<<<<<<< HEAD
   LogOut,
   Settings as SettingsIcon,
 } from "lucide-react";
 
 import logo from "../assets/EDUNOVA VERTICAL.webp";
 
+=======
+  Settings as SettingsIcon,
+} from "lucide-react";
+
+>>>>>>> origin/main
 const NAV = [
   {
     section: null,
@@ -74,11 +85,16 @@ const NAV = [
       { to: "/security/audit-logs", label: "Audit Logs", icon: FileClock },
       { to: "/security/login-sessions", label: "Login Sessions", icon: Monitor },
       { to: "/security/security-events", label: "Security Events", icon: Siren },
+<<<<<<< HEAD
+=======
+
+>>>>>>> origin/main
     ],
   },
 ];
 
 export default function Sidebar({ open, onNavigate }) {
+<<<<<<< HEAD
 const navigate = useNavigate();
 const [confirmingLogout, setConfirmingLogout] = useState(false)
 
@@ -96,10 +112,16 @@ const handleLogout = async () => {
   return (
     <aside
       className={`fixed lg:sticky top-0 z-40 h-screen w-[268px] shrink-0 bg-white text-black flex flex-col shadow-2xl transition-transform duration-300 ${
+=======
+  return (
+    <aside
+      className={`fixed lg:sticky top-0 z-40 h-screen w-[268px] shrink-0 bg-navy-950 text-white flex flex-col transition-transform duration-300 ${
+>>>>>>> origin/main
         open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
       }`}
     >
       {/* Brand */}
+<<<<<<< HEAD
       <div className="flex items-center justify-center px-6 py-6 border-b border-black/5">
         <div className="w-fit h-fit bg-white">
           <img
@@ -122,6 +144,28 @@ const handleLogout = async () => {
               </p>
             )}
 
+=======
+      <div className="px-6 pt-7 pb-6">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center">
+            <span className="font-serif font-semibold text-gold text-sm">E</span>
+          </div>
+          <div>
+            <p className="font-serif font-semibold text-white text-[0.95rem] leading-none">EduNova</p>
+            <p className="font-mono text-[10px] tracking-[0.12em] text-white/35 mt-1 uppercase">Superadmin</p>
+          </div>
+        </div>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-4 pb-6">
+        {NAV.map((group, i) => (
+          <div key={group.section || "root"} className={i > 0 ? "mt-6 pt-6 border-t border-white/[0.07]" : ""}>
+            {group.section && (
+              <p className="px-3 mb-2 font-mono text-[10px] tracking-[0.12em] text-white/30 uppercase">
+                {group.section}
+              </p>
+            )}
+>>>>>>> origin/main
             <ul className="flex flex-col gap-0.5">
               {group.items.map((item) => (
                 <li key={item.to}>
@@ -130,15 +174,23 @@ const handleLogout = async () => {
                     end={item.end}
                     onClick={onNavigate}
                     className={({ isActive }) =>
+<<<<<<< HEAD
                       `relative flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors duration-200 ${
                         isActive
                           ? "bg-[#14263F] text-white font-medium"
                           : "text-black/65 hover:bg-[#14263F]/5 hover:text-[#14263F]"
+=======
+                      `group relative flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors duration-150 ${
+                        isActive
+                          ? "bg-white/[0.08] text-white"
+                          : "text-white/55 hover:text-white hover:bg-white/[0.04]"
+>>>>>>> origin/main
                       }`
                     }
                   >
                     {({ isActive }) => (
                       <>
+<<<<<<< HEAD
                         {isActive && (
                           <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-[#B8901F] rounded-r-full" />
                         )}
@@ -151,6 +203,14 @@ const handleLogout = async () => {
                           }
                         />
 
+=======
+                        <span
+                          className={`absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[2.5px] rounded-full transition-opacity duration-150 ${
+                            isActive ? "bg-gold opacity-100" : "opacity-0"
+                          }`}
+                        />
+                        <item.icon size={16} strokeWidth={1.6} className={isActive ? "text-gold" : "text-white/35"} />
+>>>>>>> origin/main
                         {item.label}
                       </>
                     )}
@@ -162,12 +222,17 @@ const handleLogout = async () => {
         ))}
       </nav>
 
+<<<<<<< HEAD
       {/* Settings */}
       <div className="px-3 pb-3 pt-2 border-t border-black/5">
+=======
+      <div className="px-4 pb-5 pt-4 border-t border-white/[0.07]">
+>>>>>>> origin/main
         <NavLink
           to="/settings"
           onClick={onNavigate}
           className={({ isActive }) =>
+<<<<<<< HEAD
             `flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors duration-200 ${
               isActive
                 ? "bg-[#14263F] text-white font-medium"
@@ -223,6 +288,17 @@ const handleLogout = async () => {
           © 2026 EduNova University
         </p>
       </div>
+=======
+            `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors duration-150 ${
+              isActive ? "bg-white/[0.08] text-white" : "text-white/55 hover:text-white hover:bg-white/[0.04]"
+            }`
+          }
+        >
+          <SettingsIcon size={16} strokeWidth={1.6} className="text-white/35" />
+          Settings
+        </NavLink>
+      </div>
+>>>>>>> origin/main
     </aside>
   );
 }

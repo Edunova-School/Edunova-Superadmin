@@ -1,4 +1,5 @@
 const BASE_URL =
+<<<<<<< HEAD
   import.meta.env.VITE_API_BASE_URL ||
   "https://edunova-backend-stn1.onrender.com/api/v1";
 
@@ -173,6 +174,46 @@ async function apiFetch(path: string, options: ApiOptions = {}) {
   }
 
   return data;
+=======
+  import.meta.env.VITE_API_BASE_URL ||"https://edunova-backend-stn1.onrender.com/api/v1";
+const TOKEN_KEY = "edunova_token" 
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY)
+export const setToken = (token: string) => localStorage.setItem(TOKEN_KEY, token)
+export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
+
+interface ApiOptions extends RequestInit {
+  auth?: boolean 
+}
+
+async function apiFetch(path: string, options: ApiOptions = {}) {
+  const { auth = true, headers, ...rest } = options
+  const finalHeaders: Record<string, string> = { ...(headers as Record<string, string>) }
+
+  if (rest.body && !(rest.body instanceof FormData)) {
+    finalHeaders["Content-Type"] = "application/json"
+  }
+  if (auth) {
+    const token = getToken()
+    if (token) finalHeaders["Authorization"] = `Bearer ${token}`
+  }
+
+  const res = await fetch(`${BASE_URL}${path}`, { ...rest, headers: finalHeaders })
+
+  let data: any = null
+  try { data = await res.json() } catch { }
+
+  if (!res.ok) {
+  console.error("API ERROR RESPONSE:", data)
+  throw new Error(
+    data?.message ||
+    data?.error ||
+    JSON.stringify(data) ||
+    `Request failed (${res.status})`
+  )
+}
+  return data
+>>>>>>> origin/main
 }
 
 export function register(payload: {
@@ -190,6 +231,7 @@ export function register(payload: {
   })
 }
 
+<<<<<<< HEAD
 
 export async function login(email: string, password: string) {
   const data = await apiFetch("/auth/login", {
@@ -221,6 +263,16 @@ export async function logout() {
   window.dispatchEvent(new Event("auth:session-expired"));
 
   return result;
+=======
+export async function login(email: string, password: string) {
+  const data = await apiFetch("/auth/login", { method: "POST", body: JSON.stringify({ email, password }), auth: false })
+  if (data?.data?.access_token) setToken(data.data.access_token)
+  return data
+}
+
+export function logout() {
+  return apiFetch("/auth/logout", { method: "POST" }).finally(clearToken)
+>>>>>>> origin/main
 }
 
 export function verifyEmail(email: string, otp: string) {
