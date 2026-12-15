@@ -132,7 +132,8 @@ try {
               </div>
             )}
 
-            <Button type="submit" variant="primary" className="w-full mt-2" disabled={submitting}>
+            <Button type="submit" variant="primary" className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-800 
+            px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60" disabled={submitting}>
               {submitting ? "Signing in…" : "Sign in"}
               {!submitting && <ArrowRight size={15} />}
             </Button>

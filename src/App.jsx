@@ -1,7 +1,7 @@
 // import React from "react";
 import { Routes, Route } from "react-router-dom";
 import Layout from "./components/Layout.jsx"
-import Login from "./pages/Login.jsx";
+import Login from "./pages/Login.jsx"
 import Overview from "./pages/Overview.jsx";
 import Applicants from "./pages/Applicants.jsx";
 import Applications from "./pages/Applications.jsx";

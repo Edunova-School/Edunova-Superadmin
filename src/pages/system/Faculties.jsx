@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+
+import { useEffect, useMemo, useState } from "react";
 import {
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+
 import {
   Plus,
   Pencil,
@@ -12,6 +14,8 @@ import {
   Power,
   X,
   Loader2,
+  RefreshCw,
+  Building2,
 } from "lucide-react";
 
 import {
@@ -24,6 +28,7 @@ import {
 } from "../../components/ui.jsx";
 
 import DataTable from "../../components/DataTable.jsx";
+import { SectionLoading } from "../../components/Loading";
 
 import {
   getAdminFaculties,
@@ -43,6 +48,24 @@ function normalizeFaculty(faculty) {
       faculty.faculty_name ??
       "Unnamed faculty",
   };
+}
+
+
+function extractList(response) {
+  const list =
+    response?.data?.items ??
+    response?.data?.faculties ??
+    response?.data?.departments ??
+    response?.data?.programmes ??
+    response?.data ??
+    response ??
+    [];
+
+  if (!Array.isArray(list)) {
+    throw new Error("The server returned an unexpected data format.");
+  }
+
+  return list;
 }
 
 
@@ -70,170 +93,164 @@ export default function Faculties() {
   });
 
 
-  /*
-   * --------------------------------------------------
-   * NOTIFICATIONS
-   * --------------------------------------------------
-   */
-
+  // Notifications
   const showNotification = (type, message) => {
-    setNotification({
-      type,
-      message,
-    });
-
-    setTimeout(() => {
-      setNotification({
-        type: "",
-        message: "",
-      });
-    }, 4000);
+    setNotification({ type, message });
   };
 
+  useEffect(() => {
+    if (!notification.message) return;
 
-  /*
-   * --------------------------------------------------
-   * FACULTIES
-   * --------------------------------------------------
-   */
+    const timer = setTimeout(() => {
+      setNotification({ type: "", message: "" });
+    }, 4000);
 
+    return () => clearTimeout(timer);
+  }, [notification]);
+
+
+  // Faculties
   const {
     data: faculties = [],
     isLoading: facultiesLoading,
+    isFetching: facultiesFetching,
     error: facultiesError,
+    refetch: refetchFaculties,
   } = useQuery({
     queryKey: ["admin-faculties"],
+
     queryFn: async () => {
       const response = await getAdminFaculties();
 
-      const list = response?.data ?? response ?? [];
-
-      if (!Array.isArray(list)) {
-        return [];
-      }
-
-      return list.map(normalizeFaculty);
+      return extractList(response).map(normalizeFaculty);
     },
 
-    staleTime: 2 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: true,
   });
 
 
-  /*
-   * --------------------------------------------------
-   * DEPARTMENTS
-   * --------------------------------------------------
-   */
-
+  // Departments
   const {
     data: departments = [],
     isLoading: departmentsLoading,
+    isFetching: departmentsFetching,
     error: departmentsError,
+    refetch: refetchDepartments,
   } = useQuery({
     queryKey: ["admin-departments"],
+
     queryFn: async () => {
       const response = await getAdminDepartments();
 
-      const list = response?.data ?? response ?? [];
-
-      return Array.isArray(list) ? list : [];
+      return extractList(response);
     },
 
-    staleTime: 2 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: true,
   });
 
 
-  /*
-   * --------------------------------------------------
-   * PROGRAMMES
-   * --------------------------------------------------
-   */
-
+  // Programmes
   const {
     data: programmes = [],
     isLoading: programmesLoading,
+    isFetching: programmesFetching,
     error: programmesError,
+    refetch: refetchProgrammes,
   } = useQuery({
     queryKey: ["admin-programmes"],
+
     queryFn: async () => {
       const response = await getAdminProgrammes();
 
-      const list = response?.data ?? response ?? [];
-
-      return Array.isArray(list) ? list : [];
+      return extractList(response);
     },
 
-    staleTime: 2 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: true,
   });
 
 
-  /*
-   * --------------------------------------------------
-   * FACULTY ROWS
-   * --------------------------------------------------
-   */
+  // Loading and errors
+  const isLoading =
+    facultiesLoading ||
+    departmentsLoading ||
+    programmesLoading;
 
+  const isFetching =
+    facultiesFetching ||
+    departmentsFetching ||
+    programmesFetching;
+
+  const error =
+    facultiesError ||
+    departmentsError ||
+    programmesError;
+
+  const retryRequests = async () => {
+    await Promise.all([
+      refetchFaculties(),
+      refetchDepartments(),
+      refetchProgrammes(),
+    ]);
+  };
+
+
+  // Faculty counts
   const facultyRows = useMemo(() => {
     return faculties.map((faculty) => {
       const facultyDepartments = departments.filter(
         (department) =>
-          department.faculty_id === faculty.id
+          (department.faculty_id ?? department.faculty?.id) ===
+          faculty.id
       );
 
       const departmentIds = new Set(
         facultyDepartments.map(
-          (department) => department.id
+          (department) => department.id ?? department.department_id
         )
       );
 
       const facultyProgrammes = programmes.filter(
         (programme) =>
-          departmentIds.has(programme.department_id)
+          departmentIds.has(
+            programme.department_id ??
+            programme.department?.id
+          )
       );
 
       return {
         ...faculty,
-
         departments: facultyDepartments.length,
-
         programmes: facultyProgrammes.length,
       };
     });
   }, [faculties, departments, programmes]);
 
 
-  /*
-   * --------------------------------------------------
-   * SEARCH
-   * --------------------------------------------------
-   */
-
+  // Search
   const filteredFaculties = useMemo(() => {
     const value = search.trim().toLowerCase();
 
-    if (!value) {
-      return facultyRows;
-    }
+    if (!value) return facultyRows;
 
     return facultyRows.filter((faculty) => {
       return (
-        faculty.name
-          ?.toLowerCase()
-          .includes(value) ||
-        faculty.code
-          ?.toLowerCase()
-          .includes(value)
+        faculty.name?.toLowerCase().includes(value) ||
+        faculty.code?.toLowerCase().includes(value)
       );
     });
   }, [facultyRows, search]);
 
 
-  /*
-   * --------------------------------------------------
-   * CREATE FACULTY
-   * --------------------------------------------------
-   */
-
+  // Create faculty
   const createMutation = useMutation({
     mutationFn: async () => {
       const trimmedName = name.trim();
@@ -249,9 +266,7 @@ export default function Faculties() {
       );
 
       if (existingFaculty) {
-        throw new Error(
-          "A faculty with this name already exists."
-        );
+        throw new Error("A faculty with this name already exists.");
       }
 
       return createAdminFaculty(trimmedName);
@@ -279,19 +294,13 @@ export default function Faculties() {
     onError: (error) => {
       showNotification(
         "error",
-        error?.message ||
-          "Failed to create faculty."
+        error?.message || "Failed to create faculty."
       );
     },
   });
 
 
-  /*
-   * --------------------------------------------------
-   * UPDATE FACULTY
-   * --------------------------------------------------
-   */
-
+  // Update faculty
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!modal.faculty?.id) {
@@ -312,31 +321,26 @@ export default function Faculties() {
       );
 
       if (existingFaculty) {
-        throw new Error(
-          "A faculty with this name already exists."
-        );
+        throw new Error("A faculty with this name already exists.");
       }
 
-      return updateAdminFaculty(
-        modal.faculty.id,
-        {
-          name: trimmedName,
-        }
-      );
+      return updateAdminFaculty(modal.faculty.id, {
+        name: trimmedName,
+      });
     },
 
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-faculties"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-departments"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-programmes"],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["admin-faculties"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["admin-departments"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["admin-programmes"],
+        }),
+      ]);
 
       setModal({
         open: false,
@@ -355,45 +359,36 @@ export default function Faculties() {
     onError: (error) => {
       showNotification(
         "error",
-        error?.message ||
-          "Failed to update faculty."
+        error?.message || "Failed to update faculty."
       );
     },
   });
 
 
-  /*
-   * --------------------------------------------------
-   * ACTIVATE / DEACTIVATE FACULTY
-   * --------------------------------------------------
-   */
-
+  // Activate / deactivate faculty
   const statusMutation = useMutation({
     mutationFn: async ({ faculty, isActive }) => {
       if (!faculty?.id) {
         throw new Error("Faculty ID is missing.");
       }
 
-      return updateAdminFaculty(
-        faculty.id,
-        {
-          is_active: isActive,
-        }
-      );
+      return updateAdminFaculty(faculty.id, {
+        is_active: isActive,
+      });
     },
 
     onSuccess: async (_, variables) => {
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-faculties"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-departments"],
-      });
-
-      await queryClient.invalidateQueries({
-        queryKey: ["admin-programmes"],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["admin-faculties"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["admin-departments"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["admin-programmes"],
+        }),
+      ]);
 
       setDeactivateModal({
         open: false,
@@ -411,19 +406,13 @@ export default function Faculties() {
     onError: (error) => {
       showNotification(
         "error",
-        error?.message ||
-          "Failed to update faculty status."
+        error?.message || "Failed to update faculty status."
       );
     },
   });
 
 
-  /*
-   * --------------------------------------------------
-   * MODAL HELPERS
-   * --------------------------------------------------
-   */
-
+  // Modal helpers
   const openCreateModal = () => {
     setName("");
 
@@ -434,7 +423,6 @@ export default function Faculties() {
     });
   };
 
-
   const openEditModal = (faculty) => {
     setName(faculty.name || "");
 
@@ -444,7 +432,6 @@ export default function Faculties() {
       faculty,
     });
   };
-
 
   const closeModal = () => {
     if (
@@ -463,7 +450,6 @@ export default function Faculties() {
     setName("");
   };
 
-
   const openDeactivateModal = (faculty) => {
     setDeactivateModal({
       open: true,
@@ -471,11 +457,8 @@ export default function Faculties() {
     });
   };
 
-
   const closeDeactivateModal = () => {
-    if (statusMutation.isPending) {
-      return;
-    }
+    if (statusMutation.isPending) return;
 
     setDeactivateModal({
       open: false,
@@ -484,114 +467,85 @@ export default function Faculties() {
   };
 
 
-  /*
-   * --------------------------------------------------
-   * LOADING / ERROR
-   * --------------------------------------------------
-   */
-
-  const isLoading =
-    facultiesLoading ||
-    departmentsLoading ||
-    programmesLoading;
-
-  const error =
-    facultiesError ||
-    departmentsError ||
-    programmesError;
-
-
-  /*
-   * --------------------------------------------------
-   * TABLE COLUMNS
-   * --------------------------------------------------
-   */
-
+  // Table columns
   const columns = [
     {
       key: "name",
       label: "Faculty",
       render: (faculty) => (
         <div>
-          <p className="font-medium text-black">
+          <p className="font-medium text-gray-900">
             {faculty.name}
           </p>
 
           {faculty.code && (
-            <p className="text-xs text-black/40 mt-0.5">
+            <p className="mt-0.5 text-xs text-gray-400">
               {faculty.code}
             </p>
           )}
         </div>
       ),
     },
-
     {
       key: "departments",
       label: "Departments",
       render: (faculty) => (
-        <span className="text-sm text-black/70">
+        <span className="text-sm text-gray-600">
           {faculty.departments}
         </span>
       ),
     },
-
     {
       key: "programmes",
       label: "Programmes",
       render: (faculty) => (
-        <span className="text-sm text-black/70">
+        <span className="text-sm text-gray-600">
           {faculty.programmes}
         </span>
       ),
     },
-
     {
       key: "is_active",
       label: "Status",
       render: (faculty) => (
         <span
-          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
+          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
             faculty.is_active
-              ? "bg-green-50 text-green-700"
-              : "bg-black/5 text-black/50"
+              ? "bg-emerald-50 text-emerald-700"
+              : "bg-gray-100 text-gray-500"
           }`}
         >
           <span
-            className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
+            className={`mr-1.5 h-1.5 w-1.5 rounded-full ${
               faculty.is_active
-                ? "bg-green-500"
-                : "bg-black/30"
+                ? "bg-emerald-500"
+                : "bg-gray-400"
             }`}
           />
 
-          {faculty.is_active
-            ? "Active"
-            : "Inactive"}
+          {faculty.is_active ? "Active" : "Inactive"}
         </span>
       ),
     },
-
     {
       key: "actions",
       label: "",
       render: (faculty) => (
         <ActionMenu
-         trigger={<MoreHorizontal size={18} strokeWidth={1.8} />}
+          trigger={
+            <MoreHorizontal size={18} strokeWidth={1.8} />
+          }
           items={[
             {
               label: "Edit",
               icon: Pencil,
-              onClick: () =>
-                openEditModal(faculty),
+              onClick: () => openEditModal(faculty),
             },
-
             faculty.is_active
               ? {
                   label: "Deactivate",
                   icon: Power,
-                  onClick: () =>
-                    openDeactivateModal(faculty),
+                  onClick: () => openDeactivateModal(faculty),
                 }
               : {
                   label: "Activate",
@@ -609,12 +563,6 @@ export default function Faculties() {
   ];
 
 
-  /*
-   * --------------------------------------------------
-   * RENDER
-   * --------------------------------------------------
-   */
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -626,14 +574,12 @@ export default function Faculties() {
           className="flex items-center gap-2"
         >
           <Plus size={16} />
-
           Add Faculty
         </Button>
       </PageHeader>
 
 
-      {/* NOTIFICATION */}
-
+      {/* Notifications */}
       {notification.message && (
         <div
           className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
@@ -642,17 +588,12 @@ export default function Faculties() {
               : "border-red-200 bg-red-50 text-red-700"
           }`}
         >
-          <span>
-            {notification.message}
-          </span>
+          <span>{notification.message}</span>
 
           <button
             type="button"
             onClick={() =>
-              setNotification({
-                type: "",
-                message: "",
-              })
+              setNotification({ type: "", message: "" })
             }
             className="ml-4 opacity-60 hover:opacity-100"
           >
@@ -662,30 +603,27 @@ export default function Faculties() {
       )}
 
 
-      {/* SEARCH */}
-
-      <div className="bg-white border border-black/5 rounded-xl p-4">
+      {/* Search */}
+      <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
         <div className="relative max-w-md">
           <Search
             size={17}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-black/35"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
           />
 
           <input
             type="text"
             value={search}
-            onChange={(event) =>
-              setSearch(event.target.value)
-            }
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="Search faculties..."
-            className="w-full border border-black/10 rounded-lg pl-10 pr-4 py-2.5 text-sm outline-none focus:border-[#1E3A8A]"
+            className="w-full rounded-lg border border-gray-200 py-2.5 pl-10 pr-10 text-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-50"
           />
 
           {search && (
             <button
               type="button"
               onClick={() => setSearch("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-black/35 hover:text-black"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
             >
               <X size={15} />
             </button>
@@ -694,32 +632,64 @@ export default function Faculties() {
       </div>
 
 
-      {/* ERROR */}
-
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error.message ||
-            "Failed to load faculty data."}
+      {/* Background refresh indicator */}
+      {isFetching && !isLoading && !error && (
+        <div className="flex items-center justify-end gap-2 text-xs text-gray-500">
+          <RefreshCw size={13} className="animate-spin" />
+          Updating faculty data...
         </div>
       )}
 
 
-      {/* TABLE */}
+      {/* Loading */}
+      {isLoading ? (
+        <SectionLoading text="Loading faculties and academic structure..." />
+      ) : error ? (
+        /* Error */
+        <div className="rounded-xl border border-red-100 bg-red-50 p-6">
+          <div className="flex items-start gap-3">
+            <Building2
+              size={22}
+              className="mt-1 text-red-600"
+            />
 
-      <DataTable
-        columns={columns}
-        rows={filteredFaculties}
-        loading={isLoading}
-        emptyLabel={
-          search
-            ? "No faculties match your search."
-            : "No faculties found."
-        }
-      />
+            <div className="flex-1">
+              <h3 className="font-semibold text-red-800">
+                Unable to load faculty data
+              </h3>
+
+              <p className="mt-1 text-sm text-red-700">
+                {error.message ||
+                  "A network error occurred while retrieving faculty information."}
+              </p>
+
+              <button
+                type="button"
+                onClick={retryRequests}
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-800"
+              >
+                <RefreshCw size={15} />
+                Try again
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Table */
+        <DataTable
+          columns={columns}
+          rows={filteredFaculties}
+          rowKey="id"
+          emptyLabel={
+            search
+              ? "No faculties match your search."
+              : "No faculties found."
+          }
+        />
+      )}
 
 
-      {/* CREATE / EDIT MODAL */}
-
+      {/* Create / Edit Modal */}
       <Modal
         open={modal.open}
         onClose={closeModal}
@@ -730,13 +700,10 @@ export default function Faculties() {
         }
       >
         <div className="space-y-5">
-
           <Field label="Faculty name">
             <TextInput
               value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
+              onChange={(event) => setName(event.target.value)}
               placeholder="e.g. Faculty of Engineering"
               disabled={
                 createMutation.isPending ||
@@ -745,33 +712,25 @@ export default function Faculties() {
             />
           </Field>
 
+          {modal.mode === "edit" && modal.faculty && (
+            <div className="rounded-lg bg-gray-50 px-4 py-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-gray-500">Status</span>
 
-          {modal.mode === "edit" &&
-            modal.faculty && (
-              <div className="rounded-lg bg-black/[0.03] px-4 py-3 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-black/50">
-                    Status
-                  </span>
-
-                  <span
-                    className={
-                      modal.faculty.is_active
-                        ? "text-green-600"
-                        : "text-black/45"
-                    }
-                  >
-                    {modal.faculty.is_active
-                      ? "Active"
-                      : "Inactive"}
-                  </span>
-                </div>
+                <span
+                  className={
+                    modal.faculty.is_active
+                      ? "text-emerald-600"
+                      : "text-gray-500"
+                  }
+                >
+                  {modal.faculty.is_active ? "Active" : "Inactive"}
+                </span>
               </div>
-            )}
-
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-2">
-
             <Button
               type="button"
               variant="secondary"
@@ -786,15 +745,11 @@ export default function Faculties() {
 
             <Button
               type="button"
-              onClick={() => {
-                if (
-                  modal.mode === "edit"
-                ) {
-                  updateMutation.mutate();
-                } else {
-                  createMutation.mutate();
-                }
-              }}
+              onClick={() =>
+                modal.mode === "edit"
+                  ? updateMutation.mutate()
+                  : createMutation.mutate()
+              }
               disabled={
                 !name.trim() ||
                 createMutation.isPending ||
@@ -804,29 +759,23 @@ export default function Faculties() {
             >
               {(createMutation.isPending ||
                 updateMutation.isPending) && (
-                <Loader2
-                  size={15}
-                  className="animate-spin"
-                />
+                <Loader2 size={15} className="animate-spin" />
               )}
 
               {createMutation.isPending
                 ? "Creating..."
                 : updateMutation.isPending
-                ? "Saving..."
-                : modal.mode === "edit"
-                ? "Save Changes"
-                : "Create Faculty"}
+                  ? "Saving..."
+                  : modal.mode === "edit"
+                    ? "Save Changes"
+                    : "Create Faculty"}
             </Button>
-
           </div>
-
         </div>
       </Modal>
 
 
-      {/* DEACTIVATE MODAL */}
-
+      {/* Deactivate Modal */}
       <Modal
         open={deactivateModal.open}
         onClose={closeDeactivateModal}
@@ -834,90 +783,69 @@ export default function Faculties() {
       >
         {deactivateModal.faculty && (
           <div className="space-y-5">
-
-            <div className="rounded-xl bg-amber-50 border border-amber-100 p-4">
-
+            <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
               <div className="flex gap-3">
-
-                <div className="w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
-                  <Power
-                    size={18}
-                    className="text-amber-700"
-                  />
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100">
+                  <Power size={18} className="text-amber-700" />
                 </div>
 
                 <div>
-                  <p className="font-medium text-black">
-                    Deactivate{" "}
-                    {deactivateModal.faculty.name}?
+                  <p className="font-medium text-gray-900">
+                    Deactivate {deactivateModal.faculty.name}?
                   </p>
 
-                  <p className="text-sm text-black/55 mt-1">
-                    This will prevent the faculty
-                    from being treated as active,
-                    but its academic records will
-                    remain in the system.
+                  <p className="mt-1 text-sm text-gray-600">
+                    This will prevent the faculty from being treated
+                    as active, but its academic records will remain
+                    in the system.
                   </p>
                 </div>
-
               </div>
-
             </div>
 
-
             <div className="grid grid-cols-2 gap-3">
-
-              <div className="rounded-lg border border-black/5 bg-black/[0.02] px-4 py-3">
-                <p className="text-xs text-black/40">
+              <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3">
+                <p className="text-xs text-gray-500">
                   Departments
                 </p>
 
-                <p className="text-lg font-semibold mt-1">
+                <p className="mt-1 text-lg font-semibold">
                   {deactivateModal.faculty.departments}
                 </p>
               </div>
 
-
-              <div className="rounded-lg border border-black/5 bg-black/[0.02] px-4 py-3">
-                <p className="text-xs text-black/40">
+              <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3">
+                <p className="text-xs text-gray-500">
                   Programmes
                 </p>
 
-                <p className="text-lg font-semibold mt-1">
+                <p className="mt-1 text-lg font-semibold">
                   {deactivateModal.faculty.programmes}
                 </p>
               </div>
-
             </div>
 
-
             {deactivateModal.faculty.departments > 0 && (
-              <p className="text-sm text-black/55">
+              <p className="text-sm text-gray-600">
                 This faculty currently has{" "}
                 <strong>
                   {deactivateModal.faculty.departments}
                 </strong>{" "}
                 department
-                {deactivateModal.faculty.departments !==
-                1
+                {deactivateModal.faculty.departments !== 1
                   ? "s"
                   : ""}
-                . Deactivating it will not
-                remove those departments or
-                programmes.
+                . Deactivating it will not remove those departments
+                or programmes.
               </p>
             )}
 
-
             <div className="flex justify-end gap-3 pt-2">
-
               <Button
                 type="button"
                 variant="secondary"
                 onClick={closeDeactivateModal}
-                disabled={
-                  statusMutation.isPending
-                }
+                disabled={statusMutation.isPending}
               >
                 Cancel
               </Button>
@@ -926,34 +854,25 @@ export default function Faculties() {
                 type="button"
                 onClick={() =>
                   statusMutation.mutate({
-                    faculty:
-                      deactivateModal.faculty,
+                    faculty: deactivateModal.faculty,
                     isActive: false,
                   })
                 }
-                disabled={
-                  statusMutation.isPending
-                }
+                disabled={statusMutation.isPending}
                 className="flex items-center gap-2"
               >
                 {statusMutation.isPending && (
-                  <Loader2
-                    size={15}
-                    className="animate-spin"
-                  />
+                  <Loader2 size={15} className="animate-spin" />
                 )}
 
                 {statusMutation.isPending
                   ? "Deactivating..."
                   : "Deactivate Faculty"}
               </Button>
-
             </div>
-
           </div>
         )}
       </Modal>
-
     </div>
   );
 }

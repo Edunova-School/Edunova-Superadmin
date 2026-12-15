@@ -32,11 +32,74 @@ export const clearAuthSession = () => {
   window.dispatchEvent(new Event("auth:session-expired"));
 };
 
+const REQUEST_TIMEOUT = 30000;
+
 interface ApiOptions extends RequestInit {
   auth?: boolean;
+  loadingKey?: string;
+}
+
+class ApiError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
 }
 
 let refreshPromise: Promise<string> | null = null;
+
+// ==========================================
+// FRIENDLY ERROR MESSAGES
+// ==========================================
+
+const getFriendlyErrorMessage = (
+  status: number,
+  backendMessage?: string
+): string => {
+  switch (status) {
+    case 400:
+      return backendMessage || "The request could not be processed. Please check your information.";
+
+    case 401:
+      return backendMessage || "Your login details are incorrect or your session is no longer valid.";
+
+    case 403:
+      return "You don't have permission to perform this action.";
+
+    case 404:
+      return "The requested information could not be found.";
+
+    case 408:
+      return "The request took too long. Please check your connection and try again.";
+
+    case 409:
+      return backendMessage || "This action conflicts with existing information.";
+
+    case 422:
+      return backendMessage || "Some information needs attention. Please review your entries.";
+
+    case 429:
+      return "Too many requests. Please wait a moment before trying again.";
+
+    case 500:
+      return "Something went wrong on our end. Please try again shortly.";
+
+    case 502:
+    case 503:
+    case 504:
+      return "EduNova is temporarily unavailable. Please try again shortly.";
+
+    default:
+      return backendMessage || "Something went wrong. Please try again.";
+  }
+};
+
+// ==========================================
+// RESPONSE PARSER
+// ==========================================
 
 async function parseResponse(res: Response) {
   try {
@@ -46,71 +109,303 @@ async function parseResponse(res: Response) {
   }
 }
 
+// ==========================================
+// FETCH WITH TIMEOUT
+// ==========================================
+
+const fetchWithTimeout = async (
+  url: string,
+  options: RequestInit = {}
+): Promise<Response> => {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT);
+
+  const externalSignal = options.signal;
+
+  const abortFromExternalSignal = () => {
+    controller.abort();
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener(
+        "abort",
+        abortFromExternalSignal
+      );
+    }
+  }
+
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (timedOut) {
+      throw new ApiError(
+        "This request is taking longer than expected. Please check your internet connection and try again."
+      );
+    }
+
+    if (externalSignal?.aborted) {
+      throw new ApiError("The request was cancelled.");
+    }
+
+    if (!navigator.onLine) {
+      throw new ApiError(
+        "You're currently offline. Please check your internet connection and try again."
+      );
+    }
+
+    if (error instanceof TypeError) {
+      throw new ApiError(
+        "We couldn't connect to EduNova. Please check your internet connection and try again."
+      );
+    }
+
+    throw new ApiError(
+      "We couldn't complete your request. Please try again."
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+
+    externalSignal?.removeEventListener(
+      "abort",
+      abortFromExternalSignal
+    );
+  }
+};
+
+// ==========================================
+// TOKEN REFRESH
+// ==========================================
+
+async function refreshAccessToken(): Promise<string> {
+  try {
+    const refreshToken = getRefreshToken();
+
+    if (!refreshToken) {
+      throw new ApiError(
+        "Your session has expired. Please log in again.",
+        401
+      );
+    }
+
+    const response = await fetchWithTimeout(
+      `${BASE_URL}/auth/refresh`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${refreshToken}`,
+          "Content-Type": "application/json",
+        },
+      }
+    );
+
+    const data = await parseResponse(response);
+
+    if (!response.ok) {
+      throw new ApiError(
+        getFriendlyErrorMessage(
+          response.status,
+          data?.message
+        ),
+        response.status
+      );
+    }
+
+    const tokenData = data?.data ?? data;
+
+    const newAccessToken = tokenData?.access_token;
+    const newRefreshToken = tokenData?.refresh_token;
+
+    if (!newAccessToken || !newRefreshToken) {
+      throw new ApiError(
+        "Invalid session refresh response.",
+        401
+      );
+    }
+
+    // Save the new token pair.
+    setToken(newAccessToken);
+    setRefreshToken(newRefreshToken);
+
+    return newAccessToken;
+  } catch (error) {
+    clearAuthSession();
+
+    if (window.location.pathname !== "/login") {
+      window.location.assign("/login");
+    }
+
+    throw error instanceof ApiError
+      ? error
+      : new ApiError(
+          "Your session has expired. Please log in again.",
+          401
+        );
+  }
+}
+
+// ==========================================
+// API REQUEST
+// ==========================================
+
+async function apiFetch(
+  path: string,
+  options: ApiOptions = {}
+) {
+  const {
+    auth = true,
+    headers,
+    loadingKey = path,
+    ...rest
+  } = options;
+
+  // Notify the application that a request has started.
+  window.dispatchEvent(
+    new CustomEvent("edunova:request-start", {
+      detail: { key: loadingKey },
+    })
+  );
+
+  try {
+    const sendRequest = async (token?: string) => {
+      const finalHeaders = new Headers(headers);
+
+      if (
+        rest.body &&
+        !(rest.body instanceof FormData)
+      ) {
+        finalHeaders.set(
+          "Content-Type",
+          "application/json"
+        );
+      }
+
+      if (auth && token) {
+        finalHeaders.set(
+          "Authorization",
+          `Bearer ${token}`
+        );
+      }
+
+      return fetchWithTimeout(
+        `${BASE_URL}${path}`,
+        {
+          ...rest,
+          headers: finalHeaders,
+        }
+      );
+    };
+
+    const originalToken = auth ? getToken() : null;
+
+    let response = await sendRequest(
+      originalToken ?? undefined
+    );
+
+    // Refresh only protected requests that return 401.
+    if (response.status === 401 && auth) {
+      let newAccessToken: string;
+
+      const currentToken = getToken();
+
+      // Another request may already have refreshed the token.
+      if (
+        currentToken &&
+        currentToken !== originalToken
+      ) {
+        newAccessToken = currentToken;
+      } else {
+        if (!refreshPromise) {
+          refreshPromise = refreshAccessToken().finally(
+            () => {
+              refreshPromise = null;
+            }
+          );
+        }
+
+        newAccessToken = await refreshPromise;
+      }
+
+      // Retry the original request only once.
+      response = await sendRequest(newAccessToken);
+
+      if (response.status === 401) {
+        clearAuthSession();
+
+        if (window.location.pathname !== "/login") {
+          window.location.assign("/login");
+        }
+
+        throw new ApiError(
+          "Your session has expired. Please log in again.",
+          401
+        );
+      }
+    }
+
+    const data = await parseResponse(response);
+
+    if (!response.ok) {
+      throw new ApiError(
+        getFriendlyErrorMessage(
+          response.status,
+          data?.message ||
+            data?.error ||
+            data?.msg
+        ),
+        response.status
+      );
+    }
+
+    return data;
+  } catch (error) {
+    const apiError =
+      error instanceof ApiError
+        ? error
+        : new ApiError(
+            "Something went wrong. Please try again."
+          );
+
+    // Notify the application of the error.
+    if (
+      apiError.message !== "The request was cancelled."
+    ) {
+      window.dispatchEvent(
+        new CustomEvent("edunova:api-error", {
+          detail: {
+            message: apiError.message,
+          },
+        })
+      );
+    }
+
+    throw apiError;
+  } finally {
+    // Always notify the application that the request ended.
+    window.dispatchEvent(
+      new CustomEvent("edunova:request-end", {
+        detail: { key: loadingKey },
+      })
+    );
+  }
+}
+
 function getErrorMessage(data: any, status: number) {
   return (
     data?.message ||
     data?.error ||
     `Request failed (${status})`
   );
-}
-
-// Refresh the token pair.
-// All simultaneous refresh attempts share this same promise.
-async function refreshAccessToken(): Promise<string> {
-  if (refreshPromise) {
-    return refreshPromise;
-  }
-
-  refreshPromise = (async () => {
-    try {
-      const refreshToken = getRefreshToken();
-
-      if (!refreshToken) {
-        throw new Error("No refresh token available");
-      }
-
-      const response = await fetch(`${BASE_URL}/auth/refresh`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${refreshToken}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      const data = await parseResponse(response);
-
-      if (!response.ok) {
-        throw new Error("Session refresh failed");
-      }
-
-      const tokenData = data?.data ?? data;
-
-      const newAccessToken = tokenData?.access_token;
-      const newRefreshToken = tokenData?.refresh_token;
-
-      // Both tokens are required.
-      if (!newAccessToken || !newRefreshToken) {
-        throw new Error("Invalid refresh response");
-      }
-
-      // Replace both tokens together.
-      sessionStorage.setItem(ACCESS_TOKEN_KEY, newAccessToken);
-      sessionStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
-
-      return newAccessToken;
-    } catch {
-      clearAuthSession();
-
-      // Change this path if your login route is different.
-      window.location.assign("/login");
-
-      throw new Error("Your session has expired. Please log in again.");
-    } finally {
-      refreshPromise = null;
-    }
-  })();
-
-  return refreshPromise;
 }
 
 // Make an API request with the supplied access token.
@@ -137,43 +432,6 @@ async function sendRequest(
   });
 }
 
-async function apiFetch(path: string, options: ApiOptions = {}) {
-  const { auth = true } = options;
-
-  const originalToken = auth ? getToken() : null;
-
-  let response = await sendRequest(
-    path,
-    options,
-    originalToken ?? undefined
-  );
-
-  // Only protected requests should trigger refresh.
-  if (response.status === 401 && auth) {
-    let newAccessToken: string;
-
-    // Another request may already have refreshed the token.
-    const currentToken = getToken();
-
-    if (currentToken && currentToken !== originalToken) {
-      newAccessToken = currentToken;
-    } else {
-      newAccessToken = await refreshAccessToken();
-    }
-
-    // Retry the original request only once.
-    response = await sendRequest(path, options, newAccessToken);
-  }
-
-  const data = await parseResponse(response);
-
-  if (!response.ok) {
-    // Do not log complete response bodies or tokens.
-    throw new Error(getErrorMessage(data, response.status));
-  }
-
-  return data;
-}
 
 export function register(payload: {
   first_name: string
