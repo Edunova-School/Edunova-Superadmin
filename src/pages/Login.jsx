@@ -3,10 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { ShieldCheck, ArrowRight, TriangleAlert } from "lucide-react";
 import { login } from "../lib/api";
 import { Field, TextInput, Button } from "../components/ui.jsx";
-<<<<<<< HEAD
 import logo from '../assets/EDUNOVA VERTICAL.webp'
-=======
->>>>>>> origin/main
 
 export default function Login() {
   const navigate = useNavigate();
@@ -51,18 +48,10 @@ try {
         </svg>
 
         <div className="relative flex flex-col justify-between p-12 xl:p-16 text-white w-full">
-<<<<<<< HEAD
           <div className="flex justify-center p-0 m-0">
             <div className="w-fit h-fit inline-flex items-center gap-2.5 bg-white/90 rounded-lg p-1">
             <img src={logo} alt="EduNova" className="w-20 h-auto" />
           </div>
-=======
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gold/15 border border-gold/30 flex items-center justify-center">
-              <span className="font-serif font-semibold text-gold text-sm">E</span>
-            </div>
-            <span className="font-serif font-semibold text-lg">EduNova</span>
->>>>>>> origin/main
           </div>
 
           <div>
