@@ -1,7 +1,11 @@
+
 import React, { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar.jsx";
 import Topbar from "./Topbar.jsx";
+
+import ConnectionStatus from "../components/ConnectionStatus";
+import GlobalNotifications from "../components/GlobalNotifications";
 
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -13,6 +17,9 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen bg-canvas flex">
+      <ConnectionStatus />
+      <GlobalNotifications />
+
       <Sidebar open={mobileOpen} onNavigate={() => setMobileOpen(false)} />
 
       {mobileOpen && (
